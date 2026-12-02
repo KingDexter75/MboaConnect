@@ -1,0 +1,137 @@
+services:
+  # Base de données : même réseau bridge que l'API, donc un seul saut réseau
+  # (~sub-millisecond) entre le serveur applicatif et PostgreSQL.
+  db:
+    image: postgres:16-alpine
+    command:
+      - postgres
+      - -c
+      - max_connections=200
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - work_mem=8MB
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-mboa}
+      POSTGRES_USER: ${POSTGRES_USER:-mboa}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mboa}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-mboa} -d ${POSTGRES_DB:-mboa}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - mboa
+    restart: unless-stopped
+
+  # File de jobs distribuée pour les tâches lentes (emails, notifications).
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - mboa
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    env_file:
+      - ./frontend/.env.local
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-mboa}:${POSTGRES_PASSWORD:-mboa}@db:5432/${POSTGRES_DB:-mboa}
+      REDIS_URL: redis://redis:6379/0
+      DB_POOL_SIZE: "10"
+      DB_MAX_OVERFLOW: "20"
+      DB_POOL_TIMEOUT: "30"
+      DB_POOL_RECYCLE: "1800"
+      JOB_WORKERS: "2"
+      EXTERNAL_HTTP_TIMEOUT: "5"
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
+      CHAT_UPLOAD_DIR: /usr/src/app/uploads/chat
+    volumes:
+      - chat_uploads:/usr/src/app/uploads
+    expose:
+      - "8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - mboa
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        BACKEND_INTERNAL_URL: http://backend:8000
+    env_file:
+      - ./frontend/.env.local
+    environment:
+      BACKEND_INTERNAL_URL: http://backend:8000
+      NEXT_PUBLIC_API_URL: /backend-api
+    expose:
+      - "3000"
+    depends_on:
+      - backend
+    networks:
+      - mboa
+    restart: unless-stopped
+
+  # pgAdmin 4 : serveur PostgreSQL MboaConnect pré-enregistré.
+  pgadmin:
+    image: dpage/pgadmin4:8.14
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@mboaconnect.com
+      PGADMIN_DEFAULT_PASSWORD: MboaConnect1234@
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
+    ports:
+      - "5050:80"
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+      - ./pgadmin/servers.json:/pgadmin4/servers.json:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - mboa
+    restart: unless-stopped
+
+  # Point d'entrée unique : reverse proxy, GZIP, cache navigateur/CDN et
+  # service des fichiers statiques.
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./assets:/var/www/static:ro
+      - nginx_cache:/var/cache/nginx
+    depends_on:
+      - frontend
+      - backend
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/backend-api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks:
+      - mboa
+    restart: unless-stopped
+
+networks:
+  mboa:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  nginx_cache:
+  chat_uploads:
+  pgadmin_data:

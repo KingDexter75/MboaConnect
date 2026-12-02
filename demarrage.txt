@@ -1,0 +1,61 @@
+Comment démarrer MboaConnect
+==========================
+
+## Prérequis
+- Node.js 18+ 
+- Python 3.11+
+- PostgreSQL (optionnel si utilisation Docker)
+- Redis (optionnel si utilisation Docker)
+- Docker & Docker Compose (recommandé)
+
+## Démarrage avec Docker (Recommandé)
+1. Ouvrir un terminal dans le dossier du projet
+2. Aller dans le dossier docker: cd docker
+3. Lancer les services: docker-compose up --build
+4. Attendre que tous les conteneurs démarrent
+5. Accéder aux applications:
+   - Frontend (Next.js): http://localhost:3000
+   - Backend API (FastAPI): http://localhost:8000
+   - Documentation API: http://localhost:8000/docs
+
+## Démarrage manuel (Développement local)
+
+### 1. Backend FastAPI
+1. Ouvrir un terminal dans backend/
+2. Installer les dépendances avec Poetry (recommandé):
+   pip install poetry
+   poetry install
+   OU avec pip: pip install -r requirements.txt
+3. Copier .env.example vers .env et configurer les variables
+4. Lancer la base de données PostgreSQL et Redis localement
+5. Exécuter les migrations: alembic upgrade head
+6. Lancer le serveur: python run.py
+   ou: uvicorn app.main:app --reload
+   Le backend sera accessible sur http://localhost:8000
+
+### 2. Frontend Next.js
+1. Ouvrir un autre terminal dans frontend/
+2. Installer les dépendances: npm install
+3. Lancer le serveur de développement: npm run dev
+4. Le frontend sera accessible sur http://localhost:3000
+
+## Routes principales
+- Accueil: http://localhost:3000/
+- Emplois: http://localhost:3000/emplois
+- Tarification: http://localhost:3000/tarification
+- Connexion: http://localhost:3000/connexion
+- Inscription: http://localhost:3000/inscription
+- Dashboard Talent: http://localhost:3000/dashboard (après connexion)
+- Dashboard Entreprise: http://localhost:3000/tableau-de-bord
+
+## Architecture
+- Frontend: Next.js 14 avec App Router, Tailwind CSS, DaisyUI
+- Backend: FastAPI avec SQLAlchemy, PostgreSQL
+- Route Groups: (public), (auth), (talent), (entreprise)
+- Composants: Server Components par défaut, Client Components uniquement si nécessaire
+
+## Notes
+- Le projet utilise l'App Router de Next.js avec des groupes de routes
+- Les layouts sont séparés par univers sans affecter les URLs
+- TypeScript strict activé
+- Pour arrêter les conteneurs Docker: docker-compose down
